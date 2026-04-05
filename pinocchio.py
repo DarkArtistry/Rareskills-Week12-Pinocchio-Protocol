@@ -87,7 +87,22 @@ def poly_sub(a: List[int], b: List[int]) -> List[int]:
     return poly_strip(result)
 
 def poly_mul(a: List[int], b: List[int]) -> List[int]:
-    """Multiply two polynomials."""
+    """
+    Multiply two polynomials using schoolbook multiplication.
+
+    When multiplying a_i * x^i  by  b_j * x^j, the result is  (a_i * b_j) * x^{i+j}.
+    So the product coefficient lands at index i+j in the result array.
+
+    Example: (a0 + a1*x + a2*x^2) x (b0 + b1*x)
+      index 0: a0*b0                   (i=0,j=0 -> 0+0=0)
+      index 1: a0*b1 + a1*b0           (i=0,j=1 -> 1) + (i=1,j=0 -> 1)
+      index 2: a1*b1 + a2*b0           (i=1,j=1 -> 2) + (i=2,j=0 -> 2)
+      index 3: a2*b1                   (i=2,j=1 -> 2+1=3)
+
+    Result length = len(a) + len(b) - 1, because:
+      deg(a) + deg(b) = (len(a)-1) + (len(b)-1) = len(a)+len(b)-2
+      and a polynomial of degree n needs n+1 coefficients.
+    """
     if not a or not b:
         return [0]
     result = [0] * (len(a) + len(b) - 1)
@@ -587,11 +602,27 @@ class TrustedSetup:
         print(f"    α_w = {self.alpha_w}")
         print(f"    β   = {self.beta}")
 
-        # Generate keys
+        # Generate keys (these use the toxic waste to create EC points)
         self.EK = self._generate_ek()
         self.VK = self._generate_vk()
 
-        print(f"\n  WARNING: Toxic waste should now be destroyed!")
+        # === DESTROY TOXIC WASTE ===
+        # In a real ceremony, the raw secret values are deleted after
+        # key generation. Only the EC points (EK, VK) survive.
+        # If anyone recovers τ, α_u, α_v, α_w, or β, they can forge proofs.
+        print(f"\n  DESTROYING TOXIC WASTE...")
+        print(f"    Deleting τ   = {self.tau}  →  None")
+        print(f"    Deleting α_u = {self.alpha_u}  →  None")
+        print(f"    Deleting α_v = {self.alpha_v}  →  None")
+        print(f"    Deleting α_w = {self.alpha_w}  →  None")
+        print(f"    Deleting β   = {self.beta}  →  None")
+        self.tau = None
+        self.alpha_u = None
+        self.alpha_v = None
+        self.alpha_w = None
+        self.beta = None
+        print(f"    Toxic waste destroyed! Only EK and VK remain.")
+        print(f"    Neither the prover nor the verifier knows the secret values.")
 
     def _generate_ek(self) -> dict:
         """Generate the Evaluation Key."""
@@ -634,7 +665,7 @@ class TrustedSetup:
 
         # --- Zero-Knowledge extension elements ---
         # These allow the prover to add random δ · T(x) noise to l, r, o
-        # without breaking the KoE or β checks.
+        # without breaking the Knowledge of Exponent (KoE) or β checks.
         zk_t_g1       = ec_mul(G1, t_at_tau)                          # [T(τ)]_1
         zk_t_g2       = ec_mul(G2, t_at_tau)                          # [T(τ)]_2
         zk_alpha_u_t  = ec_mul(G1, f_mul(self.alpha_u, t_at_tau))     # [α_u · T(τ)]_1
@@ -807,7 +838,7 @@ class Prover:
             print(f"    [r(τ)]_2 += δ_v · [T(τ)]_2  (ZK randomized)")
         print(f"    [r(τ)]_2 = {point_str(r_g2)}")
 
-        # Also compute [r(τ)]_1 for β check and KoE
+        # Also compute [r(τ)]_1 for β check and Knowledge of Exponent (KoE)
         r_g1 = multi_ec_mul_add(witness_ints, self.ek['v_g1'])
         if zk:
             r_g1 = ec_add(r_g1, ec_mul(self.ek['zk_t_g1'], delta_v))
@@ -827,8 +858,8 @@ class Prover:
         ht_g1 = multi_ec_mul_add(h_coeffs, self.ek['ht_g1'][:len(h_coeffs)])
         print(f"    [h(τ)·T(τ)]_1 = {point_str(ht_g1)}")
 
-        # Step 6: Compute α-shifted terms (KoE)
-        print(f"\n  Step 6: Compute α-shifted terms (KoE proof)")
+        # Step 6: Compute α-shifted terms (Knowledge of Exponent (KoE))
+        print(f"\n  Step 6: Compute α-shifted terms (Knowledge of Exponent (KoE) proof)")
         l_hat_g1 = multi_ec_mul_add(witness_ints, self.ek['alpha_u_g1'])
         r_hat_g1 = multi_ec_mul_add(witness_ints, self.ek['alpha_v_g1'])
         o_hat_g1 = multi_ec_mul_add(witness_ints, self.ek['alpha_w_g1'])
@@ -858,9 +889,9 @@ class Prover:
             'r_g2': r_g2,           # [r(τ)]_2  ∈ G2
             'o_g1': o_g1,           # [o(τ)]_1  ∈ G1
             'ht_g1': ht_g1,         # [h(τ)·T(τ)]_1  ∈ G1
-            'l_hat_g1': l_hat_g1,   # [l̂(τ)]_1  ∈ G1  (KoE left)
-            'r_hat_g1': r_hat_g1,   # [r̂(τ)]_1  ∈ G1  (KoE right)
-            'o_hat_g1': o_hat_g1,   # [ô(τ)]_1  ∈ G1  (KoE output)
+            'l_hat_g1': l_hat_g1,   # [l̂(τ)]_1  ∈ G1  (Knowledge of Exponent (KoE) left)
+            'r_hat_g1': r_hat_g1,   # [r̂(τ)]_1  ∈ G1  (Knowledge of Exponent (KoE) right)
+            'o_hat_g1': o_hat_g1,   # [ô(τ)]_1  ∈ G1  (Knowledge of Exponent (KoE) output)
             'v_beta_g1': v_beta_g1, # [V_β]_1   ∈ G1  (same-witness)
             'r_g1': r_g1,           # [r(τ)]_1  ∈ G1  (for β check)
         }
@@ -881,9 +912,9 @@ class Verifier:
 
     5 checks:
       1. Divisibility:     e([l]_1, [r]_2) = e([o + h·T]_1, [1]_2)
-      2. KoE left:         e([l]_1, [α_u]_2) = e([l̂]_1, [1]_2)
-      3. KoE right:        e([r̂]_1, [1]_2) = e([r]_1, [α_v]_2)
-      4. KoE output:       e([o]_1, [α_w]_2) = e([ô]_1, [1]_2)
+      2. Knowledge of Exponent (KoE) left:         e([l]_1, [α_u]_2) = e([l̂]_1, [1]_2)
+      3. Knowledge of Exponent (KoE) right:        e([r̂]_1, [1]_2) = e([r]_1, [α_v]_2)
+      4. Knowledge of Exponent (KoE) output:       e([o]_1, [α_w]_2) = e([ô]_1, [1]_2)
       5. Same-witness (β): e([l + r + o]_1, [β]_2) = e([V_β]_1, [1]_2)
     """
 
@@ -909,8 +940,8 @@ class Verifier:
         if not check1:
             all_pass = False
 
-        # Check 2: KoE left
-        print(f"\n  Check 2: KoE — Left (l was built from u_i polynomials)")
+        # Check 2: Knowledge of Exponent (KoE) left
+        print(f"\n  Check 2: Knowledge of Exponent (KoE) — Left (l was built from u_i polynomials)")
         print(f"    e([l(τ)]_1, [α_u]_2) ?= e([l̂(τ)]_1, [1]_2)")
         lhs = pairing(self.vk['alpha_u_g2'], proof['l_g1'])
         rhs = pairing(G2, proof['l_hat_g1'])
@@ -919,8 +950,8 @@ class Verifier:
         if not check2:
             all_pass = False
 
-        # Check 3: KoE right
-        print(f"\n  Check 3: KoE — Right (r was built from v_i polynomials)")
+        # Check 3: Knowledge of Exponent (KoE) right
+        print(f"\n  Check 3: Knowledge of Exponent (KoE) — Right (r was built from v_i polynomials)")
         print(f"    e([r(τ)]_1, [α_v]_2) ?= e([r̂(τ)]_1, [1]_2)")
         lhs = pairing(self.vk['alpha_v_g2'], proof['r_g1'])
         rhs = pairing(G2, proof['r_hat_g1'])
@@ -929,8 +960,8 @@ class Verifier:
         if not check3:
             all_pass = False
 
-        # Check 4: KoE output
-        print(f"\n  Check 4: KoE — Output (o was built from w_i polynomials)")
+        # Check 4: Knowledge of Exponent (KoE) output
+        print(f"\n  Check 4: Knowledge of Exponent (KoE) — Output (o was built from w_i polynomials)")
         print(f"    e([o(τ)]_1, [α_w]_2) ?= e([ô(τ)]_1, [1]_2)")
         lhs = pairing(self.vk['alpha_w_g2'], proof['o_g1'])
         rhs = pairing(G2, proof['o_hat_g1'])
